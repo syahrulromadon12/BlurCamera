@@ -2,6 +2,14 @@
 
 BlurCamera adalah project Python sederhana untuk mendeteksi gesture tangan lewat webcam. Saat gesture tertentu terbaca, tampilan kamera akan diberi efek blur secara otomatis.
 
+## Fitur
+
+- Deteksi gesture tangan secara real-time
+- 6 gesture yang didukung dengan efek blur berbeda
+- Multi-hand support (mendukung 2 tangan)
+- Gesture smoothing untuk mengurangi flickering
+- HUD overlay yang menampilkan gesture aktif
+
 ## Teknologi
 
 - Python 3.11 atau 3.12
@@ -9,9 +17,15 @@ BlurCamera adalah project Python sederhana untuk mendeteksi gesture tangan lewat
 - MediaPipe untuk mendeteksi tangan
 - NumPy untuk kebutuhan pengolahan data gambar
 
-Disarankan menggunakan Python 3.11 atau 3.12. Untuk Python 3.13, package `mediapipe` belum selalu tersedia di semua environment.
-
 ## Instalasi
+
+### Menggunakan pip (recommended)
+
+```bash
+pip install blurcamera
+```
+
+### Menggunakan source code
 
 Masuk ke folder project:
 
@@ -44,20 +58,15 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Dependency utama project ini ada di [requirements.txt](requirements.txt):
-
-```txt
-mediapipe>=0.10.14
-numpy>=1.26
-```
-
-OpenCV terpasang melalui dependency MediaPipe dan digunakan di kode dengan import:
-
-```python
-import cv2
-```
+## Penggunaan
 
 Jalankan program:
+
+```bash
+blurcamera
+```
+
+Atau jalankan langsung dari source:
 
 ```bash
 python main.py
@@ -88,3 +97,7 @@ Untuk menghentikan program:
 5. Gesture ditentukan dari kombinasi pola jari tersebut.
 6. Jika lebih dari satu tangan terdeteksi, program memilih efek blur yang paling kuat.
 7. Frame diberi efek `cv2.GaussianBlur` sesuai gesture.
+
+## License
+
+MIT License - lihat [LICENSE](LICENSE) untuk detail.

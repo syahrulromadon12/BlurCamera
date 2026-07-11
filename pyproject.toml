@@ -1,10 +1,19 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
 [project]
 name = "blur-camera"
-version = "0.1.0"
+version = "0.2.0"
 description = "Hand gesture based camera blur prototype."
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11,<3.13"
 dependencies = [
   "opencv-python>=4.10",
   "mediapipe>=0.10.14",
   "numpy>=1.26",
 ]
+
+[project.scripts]
+blurcamera = "main:main"
