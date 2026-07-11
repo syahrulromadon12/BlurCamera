@@ -16,7 +16,7 @@ Project ini tidak disarankan memakai Python 3.13 karena `mediapipe` belum selalu
 1. Masuk ke folder project:
 
 ```bash
-cd /Users/syahrul/Documents/project/BlurCamera
+cd /.../.../BlurCamera
 ```
 
 2. Pastikan Python 3.12 tersedia:
