@@ -19,14 +19,6 @@ BlurCamera adalah project Python sederhana untuk mendeteksi gesture tangan lewat
 
 ## Instalasi
 
-### Menggunakan pip (recommended)
-
-```bash
-pip install blurcamera
-```
-
-### Menggunakan source code
-
 Masuk ke folder project:
 
 ```bash
@@ -60,13 +52,7 @@ pip install -r requirements.txt
 
 ## Penggunaan
 
-Jalankan program:
-
-```bash
-blurcamera
-```
-
-Atau jalankan langsung dari source:
+Jalankan langsung dari source:
 
 ```bash
 python main.py
