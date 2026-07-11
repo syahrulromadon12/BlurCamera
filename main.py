@@ -1,7 +1,8 @@
-from collections import Counter, deque
-from dataclasses import dataclass
-from math import hypot
+"""BlurCamera - Hand gesture based camera blur."""
 
+import argparse
+import sys
+from collections import deque
 
 try:
     import cv2
@@ -17,165 +18,98 @@ except ModuleNotFoundError as exc:
         "If mediapipe is not available for your Python version, use Python 3.11 or 3.12."
     ) from exc
 
-
-@dataclass(frozen=True)
-class GestureResult:
-    name: str
-    blur_kernel: int
-    color: tuple[int, int, int]
-
-
-NORMAL = GestureResult("normal", 0, (40, 220, 80))
-POINTING_BLUR = GestureResult("pointing: blur", 35, (40, 180, 255))
-FUCK_BLUR = GestureResult("fuck: blur", 35, (80, 120, 255))
-PEACE_STRONG_BLUR = GestureResult("peace: strong blur", 55, (255, 180, 40))
-LOVE_STRONG_BLUR = GestureResult("love: strong blur", 55, (255, 80, 180))
-FIST_OFF = GestureResult("fist: blur off", 0, (120, 120, 255))
-
-OPEN_MARGIN = 0.025
-CLOSED_MARGIN = 0.01
+from src.blur import apply_blur
+from src.camera import Camera
+from src.config import AppConfig, CameraConfig, DetectionConfig, GestureConfig
+from src.gesture import combine_hand_gestures, filter_overlapping_hands, smooth_gesture
+from src.hud import draw_hud, draw_landmarks
+from src.models import NORMAL
 
 
-def is_finger_open(landmarks, tip_id: int, pip_id: int) -> bool:
-    """For non-thumb fingers, the tip is usually above the PIP joint when open."""
-    return landmarks[tip_id].y < landmarks[pip_id].y - OPEN_MARGIN
-
-
-def is_finger_closed(landmarks, tip_id: int, pip_id: int) -> bool:
-    return landmarks[tip_id].y > landmarks[pip_id].y + CLOSED_MARGIN
-
-
-def landmark_distance(landmarks, first_id: int, second_id: int) -> float:
-    first = landmarks[first_id]
-    second = landmarks[second_id]
-    return hypot(first.x - second.x, first.y - second.y)
-
-
-def is_love_gesture(
-    landmarks,
-    middle_closed: bool,
-    ring_closed: bool,
-    pinky_closed: bool,
-) -> bool:
-    thumb_index_close = landmark_distance(landmarks, 4, 8) < 0.055
-    index_tip_above_mcp = landmarks[8].y < landmarks[5].y - 0.01
-    thumb_tip_above_wrist = landmarks[4].y < landmarks[0].y - 0.02
-
-    return (
-        thumb_index_close
-        and index_tip_above_mcp
-        and thumb_tip_above_wrist
-        and middle_closed
-        and ring_closed
-        and pinky_closed
+def parse_args() -> argparse.Namespace:
+    """Parse command line arguments."""
+    parser = argparse.ArgumentParser(
+        description="BlurCamera - Apply blur based on hand gestures",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Gestures:
+  Pointing      - Blur (medium)
+  Middle finger - Blur (medium)
+  Peace         - Strong blur
+  Love          - Strong blur
+  Open palm     - Normal (no blur)
+  Three finger  - Strong blur
+  Fist          - No blur
+        """,
     )
-
-
-def detect_gesture(hand_landmarks) -> GestureResult:
-    landmarks = hand_landmarks.landmark
-
-    index_open = is_finger_open(landmarks, 8, 6)
-    middle_open = is_finger_open(landmarks, 12, 10)
-    ring_open = is_finger_open(landmarks, 16, 14)
-    pinky_open = is_finger_open(landmarks, 20, 18)
-    index_closed = is_finger_closed(landmarks, 8, 6)
-    middle_closed = is_finger_closed(landmarks, 12, 10)
-    ring_closed = is_finger_closed(landmarks, 16, 14)
-    pinky_closed = is_finger_closed(landmarks, 20, 18)
-    thumb_index_close = landmark_distance(landmarks, 4, 8) < 0.055
-
-    if index_closed and middle_closed and ring_closed and pinky_closed:
-        return FIST_OFF
-
-    if is_love_gesture(landmarks, middle_closed, ring_closed, pinky_closed):
-        return LOVE_STRONG_BLUR
-
-    if index_open and middle_closed and ring_closed and pinky_closed and not thumb_index_close:
-        return POINTING_BLUR
-
-    if middle_open and index_closed and ring_closed and pinky_closed:
-        return FUCK_BLUR
-
-    if index_open and middle_open and ring_closed and pinky_closed and not thumb_index_close:
-        return PEACE_STRONG_BLUR
-
-    return NORMAL
-
-
-def combine_hand_gestures(hand_landmarks_list) -> GestureResult:
-    if not hand_landmarks_list:
-        return NORMAL
-
-    gestures = [detect_gesture(hand_landmarks) for hand_landmarks in hand_landmarks_list]
-    return max(gestures, key=lambda gesture: gesture.blur_kernel)
-
-
-def smooth_gesture(history: deque[GestureResult], current: GestureResult) -> GestureResult:
-    history.append(current)
-    winner_name, _ = Counter(item.name for item in history).most_common(1)[0]
-    for item in reversed(history):
-        if item.name == winner_name:
-            return item
-    return current
-
-
-def apply_blur(frame, kernel_size: int):
-    if kernel_size <= 0:
-        return frame
-
-    # GaussianBlur needs an odd kernel size.
-    if kernel_size % 2 == 0:
-        kernel_size += 1
-
-    return cv2.GaussianBlur(frame, (kernel_size, kernel_size), 0)
-
-
-def draw_hud(frame, gesture: GestureResult) -> None:
-    cv2.rectangle(frame, (12, 12), (420, 88), (20, 20, 20), -1)
-    cv2.putText(
-        frame,
-        f"Gesture: {gesture.name}",
-        (28, 45),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.75,
-        gesture.color,
-        2,
-        cv2.LINE_AA,
+    parser.add_argument(
+        "-c", "--camera",
+        type=int,
+        default=0,
+        help="Camera index (default: 0)",
     )
-    cv2.putText(
-        frame,
-        "Q: quit | Point/Middle: blur | Peace/Love: strong blur | Fist: off",
-        (28, 74),
-        cv2.FONT_HERSHEY_SIMPLEX,
-        0.48,
-        (230, 230, 230),
-        1,
-        cv2.LINE_AA,
+    parser.add_argument(
+        "-d", "--detection-confidence",
+        type=float,
+        default=0.6,
+        help="Minimum detection confidence (default: 0.6)",
     )
+    parser.add_argument(
+        "-t", "--tracking-confidence",
+        type=float,
+        default=0.6,
+        help="Minimum tracking confidence (default: 0.6)",
+    )
+    parser.add_argument(
+        "--max-hands",
+        type=int,
+        default=2,
+        help="Maximum number of hands to detect (default: 2)",
+    )
+    parser.add_argument(
+        "--history-size",
+        type=int,
+        default=9,
+        help="Gesture smoothing history size (default: 9)",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version="%(prog)s 0.2.0",
+    )
+    return parser.parse_args()
 
 
 def main() -> None:
+    """Main application entry point."""
+    args = parse_args()
+
+    config = AppConfig(
+        camera=CameraConfig(index=args.camera),
+        detection=DetectionConfig(
+            max_num_hands=args.max_hands,
+            min_detection_confidence=args.detection_confidence,
+            min_tracking_confidence=args.tracking_confidence,
+        ),
+        gesture=GestureConfig(gesture_history_size=args.history_size),
+    )
+
     mp_hands = mp.solutions.hands
-    mp_drawing = mp.solutions.drawing_utils
-    mp_styles = mp.solutions.drawing_styles
 
-    camera = cv2.VideoCapture(0)
-    if not camera.isOpened():
-        raise SystemExit("Cannot open camera. Check camera permission or try another camera index.")
+    gesture_history: deque = deque(maxlen=config.gesture.gesture_history_size)
 
-    gesture_history: deque[GestureResult] = deque(maxlen=9)
-
-    with mp_hands.Hands(
+    with Camera(config.camera) as camera, mp_hands.Hands(
         static_image_mode=False,
-        max_num_hands=2,
-        model_complexity=1,
-        min_detection_confidence=0.6,
-        min_tracking_confidence=0.6,
+        max_num_hands=config.detection.max_num_hands,
+        model_complexity=config.detection.model_complexity,
+        min_detection_confidence=config.detection.min_detection_confidence,
+        min_tracking_confidence=config.detection.min_tracking_confidence,
     ) as hands:
         while True:
             ok, frame = camera.read()
-            if not ok:
-                break
+            if not ok or frame is None:
+                print("Warning: Failed to read frame, retrying...", file=sys.stderr)
+                continue
 
             frame = cv2.flip(frame, 1)
             rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -185,20 +119,18 @@ def main() -> None:
 
             current_gesture = NORMAL
             if results.multi_hand_landmarks:
-                current_gesture = combine_hand_gestures(results.multi_hand_landmarks)
+                results.multi_hand_landmarks = filter_overlapping_hands(
+                    results.multi_hand_landmarks
+                )
+                current_gesture = combine_hand_gestures(
+                    results.multi_hand_landmarks, config.gesture
+                )
 
             gesture = smooth_gesture(gesture_history, current_gesture)
             output = apply_blur(frame, gesture.blur_kernel)
 
             if results.multi_hand_landmarks:
-                for hand_landmarks in results.multi_hand_landmarks:
-                    mp_drawing.draw_landmarks(
-                        output,
-                        hand_landmarks,
-                        mp_hands.HAND_CONNECTIONS,
-                        mp_styles.get_default_hand_landmarks_style(),
-                        mp_styles.get_default_hand_connections_style(),
-                    )
+                draw_landmarks(output, results.multi_hand_landmarks)
 
             draw_hud(output, gesture)
             cv2.imshow("Blur Camera - Hand Gesture", output)
@@ -206,9 +138,11 @@ def main() -> None:
             if cv2.waitKey(1) & 0xFF == ord("q"):
                 break
 
-    camera.release()
     cv2.destroyAllWindows()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\nExiting...")
